@@ -208,16 +208,34 @@
     sessionStorage.setItem('current_track', track || '25');
     const RESUME_KEY = 'med_resume_' + (track || '25');
 
-    // Прогрессивный источник вместо HLS/MSE: MP4 fallback-рендиции Bunny Stream
-    // (те же исходники, что и playlist.m3u8, отданные напрямую файлом — не
-    // сегментами). Взята самая лёгкая рендиция (240p) — видеодорожка тут не
-    // используется (это аудио-медитации), совпадение размера файлов на разных
-    // рендициях (~30 vs ~37 МБ) говорит, что аудио-битрейт между ними не отличается,
-    // так что качество звука не теряется, а стартует и докачивается быстрее.
+    // Прогрессивный источник вместо HLS/MSE (обычный HTTP + Range, без MSE).
+    //
+    // ОСНОВНОЙ источник — `original`: исходный файл медитации, залитый в Bunny
+    // Stream, и он БЕЗ ВИДЕО (Content-Type: audio/mpeg, MP3 192–320 kbps).
+    // Рендиции `play_*.mp4` — транскод того же исходника в видеоконтейнер: в них
+    // две дорожки, avc1 (H.264) + mp4a, то есть для системы это ВИДЕО. Android
+    // останавливает фоновое воспроизведение медиа с видеодорожкой (и не держит
+    // для него медиа-уведомление) гораздо охотнее, чем чистое аудио — поэтому
+    // для игры при заблокированном экране нужен именно audio-only источник.
+    // Длительность `original` совпадает с MP4 (Δ≈1 с, паддинг кодека) — контент
+    // тот же, качество не теряем.
+    //
+    // РЕЗЕРВ — прежняя лёгкая рендиция play_240p.mp4: если `original` перестанет
+    // отдаваться (настройка библиотеки Bunny), практика не рвётся, а продолжается
+    // со старого источника (см. обработчик error ниже).
     const tracks = {
-      '15': { src: 'https://vz-b520b635-2e5.b-cdn.net/5e6f3b07-bae1-4575-b4ee-aed1743ac7b2/play_240p.mp4' },
-      '25': { src: 'https://vz-b520b635-2e5.b-cdn.net/72fa54fd-0137-46b9-857a-911d1bb064d5/play_240p.mp4' },
-      '40': { src: 'https://vz-b520b635-2e5.b-cdn.net/96783e22-1a80-4e28-b5a6-e8196ae65f33/play_240p.mp4' }
+      '15': {
+        audio: 'https://vz-b520b635-2e5.b-cdn.net/5e6f3b07-bae1-4575-b4ee-aed1743ac7b2/original',
+        fallback: 'https://vz-b520b635-2e5.b-cdn.net/5e6f3b07-bae1-4575-b4ee-aed1743ac7b2/play_240p.mp4'
+      },
+      '25': {
+        audio: 'https://vz-b520b635-2e5.b-cdn.net/72fa54fd-0137-46b9-857a-911d1bb064d5/original',
+        fallback: 'https://vz-b520b635-2e5.b-cdn.net/72fa54fd-0137-46b9-857a-911d1bb064d5/play_240p.mp4'
+      },
+      '40': {
+        audio: 'https://vz-b520b635-2e5.b-cdn.net/96783e22-1a80-4e28-b5a6-e8196ae65f33/original',
+        fallback: 'https://vz-b520b635-2e5.b-cdn.net/96783e22-1a80-4e28-b5a6-e8196ae65f33/play_240p.mp4'
+      }
     };
 
     const selected = tracks[track] || tracks['25'];
@@ -277,24 +295,25 @@
       }
     };
 
-    // Прогрессивный <audio src="...mp4">: сам браузер докачивает файл по мере
+    // Прогрессивный <audio src="...">: сам браузер докачивает файл по мере
     // проигрывания (обычный HTTP + Range, без MSE) — у обычного прогрессивного
     // audio реальный шанс продолжать играть при заблокированном экране/в фоне,
     // тогда как MSE (Hls.js) почти всегда останавливается в этом состоянии.
-    let _reloadAttempted = false;
-    function initAudio(src) {
-      _reloadAttempted = false;
-      audio.src = src;
+    let _fallbackUsed = false;
+    function initAudio() {
+      _fallbackUsed = false;
+      audio.src = selected.audio;
       audio.load();
     }
 
-    // Восстановление после фатальной ошибки декодирования/сети у самого
-    // <audio> (напр. CDN моргнул во время долгого фона) — один повтор через load().
+    // Фатальная ошибка декодирования/сети у самого <audio> (напр. CDN моргнул во
+    // время долгого фона либо audio-only источник недоступен) — один переход на
+    // резервную рендицию с сохранением позиции. Второй раз не пытаемся.
     audio.addEventListener('error', () => {
-      if (_reloadAttempted || _finishing) return;
-      _reloadAttempted = true;
+      if (_fallbackUsed || _finishing) return;
+      _fallbackUsed = true;
       const savedTime = audio.currentTime || parseInt(localStorage.getItem(RESUME_KEY) || '0');
-      audio.src = selected.src;
+      audio.src = selected.fallback;
       audio.load();
       audio.addEventListener('loadedmetadata', () => {
         if (savedTime > 0) audio.currentTime = savedTime;
@@ -322,7 +341,7 @@
       if (hint) hint.style.opacity = '0';
     }, 15000);
 
-    initAudio(selected.src);
+    initAudio();
 
     audio.addEventListener('loadedmetadata', () => {
       document.getElementById('time-total').textContent = formatTime(audio.duration);
