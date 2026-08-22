@@ -316,7 +316,7 @@
       audio.src = selected.fallback;
       audio.load();
       audio.addEventListener('loadedmetadata', () => {
-        if (savedTime > 0) audio.currentTime = savedTime;
+        if (savedTime > 0) seekTo(savedTime);
         if (!_manuallyPaused) audio.play().catch(() => {});
       }, { once: true });
     });
@@ -345,11 +345,13 @@
 
     audio.addEventListener('loadedmetadata', () => {
       document.getElementById('time-total').textContent = formatTime(audio.duration);
-      // Восстанавливаем позицию после прерывания (звонок, перезагрузка страницы)
+      // Восстанавливаем позицию после прерывания (звонок, перезагрузка страницы).
+      // Через seekTo — иначе сторож перемотки откатывает восстановление в 0.
       const saved = parseInt(localStorage.getItem(RESUME_KEY) || '0');
       if (saved > 5 && saved < audio.duration - 10) {
-        audio.currentTime = saved;
+        seekTo(saved);
       }
+      updatePositionState();
     });
 
     audio.addEventListener('timeupdate', () => {
@@ -358,6 +360,11 @@
         document.getElementById('progress-fill').style.width = pct + '%';
         document.getElementById('time-current').textContent = formatTime(audio.currentTime);
         audio._lastTime = audio.currentTime;
+        // Позицию на локскрине обновляем раз в секунду, а не на каждый timeupdate
+        if (Math.floor(audio.currentTime) !== audio._lastPosSec) {
+          audio._lastPosSec = Math.floor(audio.currentTime);
+          updatePositionState();
+        }
         // Сохраняем позицию каждую секунду для восстановления после звонка
         if (audio.currentTime > 5) {
           localStorage.setItem(RESUME_KEY, Math.floor(audio.currentTime));
@@ -365,7 +372,43 @@
       }
     });
 
+    // Прогресс на локскрине/в шторке. Без setPositionState Android рисует полоску
+    // пустой, а часть прошивок вообще не показывает карточку проигрывателя.
+    function updatePositionState() {
+      if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+      if (!audio.duration || !isFinite(audio.duration)) return;
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: audio.duration,
+          playbackRate: audio.playbackRate || 1,
+          position: Math.max(0, Math.min(audio.currentTime, audio.duration))
+        });
+      } catch (e) {}
+    }
+
+    // Разрешённая ПРОГРАММНАЯ перемотка — наши собственные переходы: восстановление
+    // позиции после звонка, восстановление при переходе на резервный источник,
+    // кнопки ±15 c с локскрина. Сторож ниже откатывает всё остальное (попытку
+    // перемотать медитацию вручную), но эти переходы обязан пропускать.
+    let _allowedSeek = null;
+    function seekTo(t) {
+      if (!isFinite(t)) return;
+      const target = Math.max(0, Math.min(t, audio.duration || t));
+      _allowedSeek = target;
+      audio._lastTime = target;
+      audio.currentTime = target;
+      updatePositionState();
+    }
+    function seekBy(delta) {
+      if (!audio.duration || !isFinite(audio.duration)) return;
+      seekTo(audio.currentTime + delta);
+    }
+
     audio.addEventListener('seeking', () => {
+      if (_allowedSeek !== null && Math.abs(audio.currentTime - _allowedSeek) < 1) {
+        _allowedSeek = null;
+        return;
+      }
       if (Math.abs(audio.currentTime - (audio._lastTime || 0)) > 2) {
         audio.currentTime = audio._lastTime || 0;
       }
@@ -457,6 +500,20 @@
       navigator.mediaSession.setActionHandler('stop', () => {
         window.finishPractice();
       });
+
+      // ±15 c с локскрина/шторки. Ставим ИМЕННО nexttrack/previoustrack: часть
+      // Android-прошивок без этих двух действий не показывает карточку
+      // проигрывателя, а без видимого уведомления система охотнее убивает фон.
+      // Переключать треки внутри практики нечего — поэтому это перемотка.
+      const SEEK_STEP = 15;
+      try {
+        navigator.mediaSession.setActionHandler('nexttrack', () => seekBy(SEEK_STEP));
+      } catch (e) {}
+      try {
+        navigator.mediaSession.setActionHandler('previoustrack', () => seekBy(-SEEK_STEP));
+      } catch (e) {}
+
+      updatePositionState();
     }
 
     audio.addEventListener('ended', () => {
