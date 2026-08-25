@@ -167,6 +167,20 @@
   <audio id="audio-track" preload="auto"></audio>
 
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- BRE-411: подпись Telegram initData — по ней сервер определяет, кто это.
+       На первой странице она приходит от Telegram, дальше берётся из sessionStorage. -->
+  <script>
+    var TG_INIT = (function () {
+      try {
+        var d = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
+        if (d) { sessionStorage.setItem('tg_init_data', d); return d; }
+        return sessionStorage.getItem('tg_init_data') || '';
+      } catch (e) { return ''; }
+    })();
+    var AUTH_HEADERS = TG_INIT
+      ? { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': TG_INIT }
+      : { 'Content-Type': 'application/json' };
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
   <script>
     // Разворачиваем mini app на весь экран
@@ -194,7 +208,7 @@
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       fetch('https://crspace-app-production.up.railway.app/log', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: AUTH_HEADERS,
         body: JSON.stringify({ userId, type: 'timezone_update', timezone: tz })
       });
     } catch (e) {}
@@ -235,7 +249,7 @@
       try {
         await fetch('https://crspace-app-production.up.railway.app/log', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: AUTH_HEADERS,
           body: JSON.stringify({ userId, type: 'meditation_done', track })
         });
       } catch (e) {}
@@ -263,14 +277,14 @@
     // Логируем старт медитации (для практик-лога)
     fetch('https://crspace-app-production.up.railway.app/log', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: AUTH_HEADERS,
       body: JSON.stringify({ userId, type: track === '40' ? 'meditation_40' : track === '15' ? 'meditation_15' : 'meditation_25' })
     }).catch(() => {});
 
     // Сохраняем pending — чтобы бот спросил даже если нажали "Закрыть"
     fetch('https://crspace-app-production.up.railway.app/log', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: AUTH_HEADERS,
       body: JSON.stringify({ userId, type: 'meditation_start', track: track || '25' })
     }).catch(() => {});
 

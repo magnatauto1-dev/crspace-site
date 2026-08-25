@@ -7,6 +7,20 @@
   <title>CR Space — Вход</title>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500&display=swap" rel="stylesheet">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- BRE-411: подпись Telegram initData — по ней сервер определяет, кто это.
+       На первой странице она приходит от Telegram, дальше берётся из sessionStorage. -->
+  <script>
+    var TG_INIT = (function () {
+      try {
+        var d = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
+        if (d) { sessionStorage.setItem('tg_init_data', d); return d; }
+        return sessionStorage.getItem('tg_init_data') || '';
+      } catch (e) { return ''; }
+    })();
+    var AUTH_HEADERS = TG_INIT
+      ? { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': TG_INIT }
+      : { 'Content-Type': 'application/json' };
+  </script>
   <link rel="prefetch" href="index.html">
   <link rel="prefetch" href="music.mp3">
   <link rel="prefetch" href="logo.png">
@@ -102,7 +116,7 @@
           const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
           fetch('https://crspace-app-production.up.railway.app/log', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: AUTH_HEADERS,
             body: JSON.stringify({ userId: String(userId), type: 'timezone_update', timezone: tz })
           });
         } catch (e) {}
