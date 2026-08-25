@@ -141,6 +141,20 @@
 </head>
 <body>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- BRE-411: подпись Telegram initData — по ней сервер определяет, кто это.
+       На первой странице она приходит от Telegram, дальше берётся из sessionStorage. -->
+  <script>
+    var TG_INIT = (function () {
+      try {
+        var d = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
+        if (d) { sessionStorage.setItem('tg_init_data', d); return d; }
+        return sessionStorage.getItem('tg_init_data') || '';
+      } catch (e) { return ''; }
+    })();
+    var AUTH_HEADERS = TG_INIT
+      ? { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': TG_INIT }
+      : { 'Content-Type': 'application/json' };
+  </script>
   <audio id="bg-music" loop><source src="music.mp3" type="audio/mp3"></audio>
 
   <div class="logo-wrapper">
@@ -174,7 +188,7 @@
         try {
           await fetch('https://crspace-app-production.up.railway.app/log', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: AUTH_HEADERS,
             body: JSON.stringify({ userId, type: 'meditation_done', track })
           });
         } catch (e) {}

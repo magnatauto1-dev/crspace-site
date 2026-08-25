@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CR Space</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- BRE-411: подпись Telegram initData — по ней сервер определяет, кто это.
+       На первой странице она приходит от Telegram, дальше берётся из sessionStorage. -->
+  <script>
+    var TG_INIT = (function () {
+      try {
+        var d = (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || '';
+        if (d) { sessionStorage.setItem('tg_init_data', d); return d; }
+        return sessionStorage.getItem('tg_init_data') || '';
+      } catch (e) { return ''; }
+    })();
+    var AUTH_HEADERS = TG_INIT
+      ? { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': TG_INIT }
+      : { 'Content-Type': 'application/json' };
+  </script>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500&display=swap" rel="stylesheet">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
